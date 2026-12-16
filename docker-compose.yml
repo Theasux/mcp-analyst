@@ -1,0 +1,33 @@
+services:
+  mcp-server:
+    build: .
+    command: ["python", "-m", "mcp_servers.sales_server", "--db", "/app/data/sales.db", "--host", "0.0.0.0", "--port", "8766", "--transport", "http"]
+    ports:
+      - "8766:8766"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1',8766),2); s.close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  app:
+    build: .
+    depends_on:
+      mcp-server:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      APP_HOST: 0.0.0.0
+      APP_PORT: 8000
+      MCP_MODE: http
+      MCP_SERVER_URL: http://mcp-server:8766/mcp
+    volumes:
+      - analyst-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  analyst-data:

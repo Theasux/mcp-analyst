@@ -1,0 +1,89 @@
+{
+  "cases": 10,
+  "top_k": 10,
+  "execution_success_rate": 1.0,
+  "expected_result_rate": 1.0,
+  "avg_latency_ms": 21.8,
+  "results": [
+    {
+      "question": "各地区销售额排名",
+      "success": true,
+      "matched": true,
+      "latency_ms": 95,
+      "row_count": 5,
+      "error": null
+    },
+    {
+      "question": "各渠道销售额和销量",
+      "success": true,
+      "matched": true,
+      "latency_ms": 16,
+      "row_count": 5,
+      "error": null
+    },
+    {
+      "question": "各品类销售表现",
+      "success": true,
+      "matched": true,
+      "latency_ms": 18,
+      "row_count": 5,
+      "error": null
+    },
+    {
+      "question": "退款原因分布",
+      "success": true,
+      "matched": true,
+      "latency_ms": 12,
+      "row_count": 5,
+      "error": null
+    },
+    {
+      "question": "月度销售趋势",
+      "success": true,
+      "matched": true,
+      "latency_ms": 19,
+      "row_count": 9,
+      "error": null
+    },
+    {
+      "question": "订单状态分布",
+      "success": true,
+      "matched": true,
+      "latency_ms": 11,
+      "row_count": 3,
+      "error": null
+    },
+    {
+      "question": "客户分群收入贡献",
+      "success": true,
+      "matched": true,
+      "latency_ms": 17,
+      "row_count": 4,
+      "error": null
+    },
+    {
+      "question": "库存数量最高的品类",
+      "success": true,
+      "matched": true,
+      "latency_ms": 8,
+      "row_count": 5,
+      "error": null
+    },
+    {
+      "question": "销售额最高的商品",
+      "success": true,
+      "matched": true,
+      "latency_ms": 15,
+      "row_count": 10,
+      "error": null
+    },
+    {
+      "question": "各渠道投放转化情况",
+      "success": true,
+      "matched": true,
+      "latency_ms": 7,
+      "row_count": 5,
+      "error": null
+    }
+  ]
+}

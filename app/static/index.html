@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="MCP Analyst - 可审计的 AI 数据分析 Agent" />
+  <title>MCP Analyst · Auditable Data Agent</title>
+  <link rel="stylesheet" href="/static/styles.css?v=1" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark"><span>M</span><i></i></div>
+        <div>
+          <div class="brand-name">MCP Analyst</div>
+          <div class="brand-subtitle">Auditable Data Agent</div>
+        </div>
+      </div>
+
+      <button class="new-chat-button" id="newChatButton">
+        <span>＋</span> 新建分析
+      </button>
+
+      <div class="sidebar-label">分析记录</div>
+      <div class="session-list" id="sessionList"></div>
+
+      <div class="sidebar-label">示例问题</div>
+      <div class="sample-list" id="sampleList"></div>
+
+      <div class="sidebar-footer">
+        <div class="mcp-status">
+          <span class="status-dot" id="statusDot"></span>
+          <div>
+            <strong id="statusText">正在连接</strong>
+            <small id="toolCount">MCP tools</small>
+          </div>
+        </div>
+        <a href="/docs" target="_blank" rel="noreferrer">API 文档 ↗</a>
+      </div>
+    </aside>
+
+    <main class="main-panel">
+      <header class="topbar">
+        <button class="icon-button mobile-only" id="menuButton" aria-label="打开侧边栏">☰</button>
+        <div>
+          <h1 id="conversationTitle">新分析</h1>
+          <p>自然语言提问 · MCP 工具调用 · 可审计结果</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="mode-pill" id="modePill">CONNECTING</span>
+          <button class="trace-toggle" id="traceToggle">Agent Trace</button>
+        </div>
+      </header>
+
+      <section class="chat-area" id="chatArea">
+        <div class="welcome-panel" id="welcomePanel">
+          <div class="hero-grid">
+            <div class="hero-copy">
+              <p class="eyebrow">DATA WITHOUT THE BLACK BOX</p>
+              <h2>问数据，<br /><span>也看见它如何回答。</span></h2>
+              <p class="hero-description">
+                MCP Analyst 通过独立 MCP Server 读取电商业务库。每次查询都会展示工具调用、SQL 结果和图表依据。
+              </p>
+              <div class="hero-stats">
+                <div><strong>5</strong><span>MCP Tools</span></div>
+                <div><strong>8</strong><span>Business Tables</span></div>
+                <div><strong>100%</strong><span>Read-only SQL</span></div>
+              </div>
+            </div>
+            <div class="hero-terminal">
+              <div class="terminal-top"><span></span><span></span><span></span><small>agent.trace</small></div>
+              <div class="terminal-body">
+                <p><b>01</b><em>list_tables</em><span>schema discovered</span></p>
+                <p><b>02</b><em>run_readonly_sql</em><span>5 rows returned</span></p>
+                <p><b>03</b><em>build_chart_spec</em><span>chart ready</span></p>
+                <p class="terminal-success"><b>✓</b><em>answer grounded</em><span>done</span></p>
+              </div>
+            </div>
+          </div>
+          <div class="suggestion-grid" id="welcomeSuggestions"></div>
+        </div>
+        <div class="messages" id="messages"></div>
+      </section>
+
+      <div class="composer-wrap">
+        <form class="composer" id="chatForm">
+          <label class="sr-only" for="messageInput">输入数据分析问题</label>
+          <textarea id="messageInput" rows="1" maxlength="8000" placeholder="例如：各渠道销售额是多少？哪个渠道贡献最高？"></textarea>
+          <div class="composer-footer">
+            <span><kbd>Enter</kbd> 发送 · <kbd>Shift</kbd> + <kbd>Enter</kbd> 换行</span>
+            <button class="send-button" id="sendButton" type="submit">运行分析 <span>↗</span></button>
+          </div>
+        </form>
+        <p class="disclaimer">只读 SQL · 行数限制 · 工具参数与执行结果可追溯</p>
+      </div>
+    </main>
+
+    <aside class="trace-panel" id="tracePanel">
+      <div class="trace-header">
+        <div>
+          <p class="eyebrow">OBSERVABILITY</p>
+          <h3>Agent Trace</h3>
+        </div>
+        <button class="icon-button mobile-only" id="closeTraceButton" aria-label="关闭轨迹">×</button>
+      </div>
+      <div class="trace-empty" id="traceEmpty">
+        <div class="trace-orbit"><span></span></div>
+        <p>运行分析后，这里会显示 MCP 工具、参数、耗时和返回结果。</p>
+      </div>
+      <div class="trace-list" id="traceList"></div>
+      <div class="trace-policy">
+        <div class="policy-icon">SQL</div>
+        <div><strong>Safety policy</strong><p>仅 SELECT/WITH · query_only · authorizer · 超时与行数限制</p></div>
+      </div>
+    </aside>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <script src="/static/app.js?v=1" defer></script>
+</body>
+</html>
