@@ -1,180 +1,243 @@
-# MCP Analyst 项目交付总结与面试八股
+# MCP Analyst 项目技术报告
 
-## 1. 项目定位
+## 1. 项目概述
 
-MCP Analyst 是一个面向电商经营分析的**可审计数据 Agent**。用户用自然语言提问，Agent 通过独立 MCP Server 读取业务数据库、执行只读 SQL、生成图表，并把工具参数、执行状态、耗时和结果保存到审计库。
+MCP Analyst 是一个面向电商经营数据分析的可审计 Agent。用户通过自然语言提出数据分析需求，Agent 借助 MCP Client 连接独立的 Sales Data MCP Server，完成数据库结构发现、只读 SQL 查询、字段统计和图表配置生成。
 
-项目目标不是做一个普通聊天框，而是解决：
+系统通过 FastAPI 提供 Web 服务，使用 SSE 推送运行状态和工具调用过程，并将会话、运行记录及工具事件持久化到 SQLite 审计数据库。
 
-- 业务人员不会写 SQL
-- 临时分析依赖数据团队
-- 传统 BI 只能回答预设问题
-- 直接使用 LLM 无法访问真实数据
-- 查询过程不可追溯
-- Agent 工具调用缺少权限与安全边界
+项目主要实现以下能力：
 
-## 2. STAR 总结
+- **自然语言数据分析：** 将用户提出的分析需求转化为数据库查询和结果分析任务。
+- **MCP 工具调用：** 通过独立 MCP Server 暴露数据库操作能力，实现 Agent 与数据服务解耦。
+- **SQL 安全控制：** 限制查询类型、执行权限、返回行数和运行时间。
+- **运行过程审计：** 记录 Agent 运行状态、工具参数、执行结果和耗时。
+- **流式交互：** 通过 SSE 向 Web 前端推送回答内容和工具执行事件。
 
-### Situation
+## 2. 系统架构
 
-原项目是一个文档 RAG 教学 Demo，和大量知识库问答项目同质化严重，无法充分体现 Agent、MCP、工具调用和工程审计能力。
-
-### Task
-
-将项目重构为工具驱动的数据分析 Agent，要求具备真实业务数据、独立 MCP 服务、Function Calling、SQL 安全、可追溯运行记录和可展示的 Web 工作台。
-
-### Action
-
-- 构建电商样例数据库，覆盖订单、客户、商品、渠道、退款、库存和投放数据
-- 使用 FastMCP 构建独立 Sales Data MCP Server
-- 暴露工具：`list_tables`、`get_table_schema`、`run_readonly_sql`、`profile_column`、`build_chart_spec`
-- 通过 `schema://database` Resource 暴露数据库 Schema
-- 实现 LangChain ChatOpenAI + DeepSeek Function Calling Agent Loop
-- 支持内存 MCP 传输与 Streamable HTTP 跨进程传输
-- 使用 SSE 向 Web 前端推送工具开始、工具结果、回答片段和完成事件
-- 使用 SQLite 保存会话、消息、运行记录和工具事件
-- 实现只读 SQL 多层防护
-- 构建 Web 工作台，展示表格、图表、运行状态和 Agent Trace
-- 增加 pytest 测试和 MCP 工具级评测
-
-### Result
-
-- 13 项自动化测试通过
-- 10 条 MCP 工具评测全部执行成功，预期结果率 1.0，平均延迟约 21 ms
-- 内存 MCP 模式通过
-- Streamable HTTP MCP 模式通过
-- 健康检查、工具发现、SSE 对话、真实 SQL 查询和 Web 首页冒烟测试通过
-- 无 DeepSeek Key 时仍可通过真实 MCP 查询完成演示
-- DeepSeek 在线 Function Calling 需填写真实 Key 后验证
-
-## 3. 系统架构
+### 2.1 整体架构
 
 ```text
-Web UI
-  → FastAPI
-  → Agent Runtime
-  → MCP Client
-  → Sales Data MCP Server
-  → SQLite Sales DB
+                    Web UI
+                      |
+                   FastAPI
+                      |
+                 Agent Runtime
+                      |
+               LangChain Agent
+                      |
+                MCP Client
+                      |
+             Sales Data MCP Server
+                      |
+                SQLite Sales DB
+
+              SQLite Audit DB
+                      |
+        Sessions / Messages / Runs
+                 / Tool Events
 ```
 
-审计链路：
+系统主要分为以下几个模块：
+
+| 模块 | 主要职责 |
+|---|---|
+| Web UI | 用户交互、数据表格、图表及运行轨迹展示 |
+| FastAPI | 提供 HTTP API 和 SSE 流式接口 |
+| Agent Runtime | 管理 Agent 执行过程、消息和工具调用 |
+| LangChain Agent | 根据用户需求选择和调用工具 |
+| MCP Client | 发现 MCP Tools 和 Resources，并执行工具调用 |
+| MCP Server | 提供数据库查询、字段统计和图表配置能力 |
+| Sales DB | 存储电商模拟业务数据 |
+| Audit DB | 持久化会话、消息、运行记录和工具事件 |
+
+### 2.2 数据库设计
+
+项目使用 SQLite 构建电商模拟业务数据库，覆盖订单、客户、商品、渠道、退款、库存和广告投放等业务数据。
+
+另外使用独立的 SQLite 数据库保存 Agent 审计信息，将业务数据与运行记录分开管理。
+
+## 3. MCP 服务设计
+
+### 3.1 MCP Server
+
+项目使用 FastMCP 构建独立的 Sales Data MCP Server，通过 MCP 协议向 Agent 提供数据库操作能力。
+
+当前实现了以下 Tools：
+
+| Tool | 功能 |
+|---|---|
+| `list_tables` | 获取数据库中的数据表列表 |
+| `get_table_schema` | 获取指定数据表的结构信息 |
+| `run_readonly_sql` | 执行只读 SQL 查询 |
+| `profile_column` | 对指定字段进行统计分析 |
+| `build_chart_spec` | 根据查询结果生成图表配置 |
+
+### 3.2 MCP Resource
+
+项目通过 `schema://database` Resource 暴露数据库 Schema，为 Agent 提供数据库结构上下文。
+
+Tool 和 Resource 在系统中的用途不同：
+
+- Tool 用于执行具体操作，例如查询数据和统计字段。
+- Resource 用于提供可读取的信息，例如数据库结构。
+
+### 3.3 MCP 传输方式
+
+项目支持两种运行模式：
+
+- **Memory 模式：** 在应用进程内使用内存方式连接 MCP 服务，减少本地启动和部署成本。
+- **Streamable HTTP 模式：** 将 MCP Server 作为独立服务运行，通过 HTTP 与 Agent 通信。
+
+这种设计使 MCP 服务可以在应用内部调用，也可以独立部署。
+
+## 4. Agent 执行流程
+
+项目基于 LangChain 和 DeepSeek Function Calling 实现 Agent 工具调用流程。
+
+主要执行过程如下：
+
+1. 接收用户输入，并读取当前会话历史消息。
+2. 将用户需求、历史消息和可用工具信息传递给模型。
+3. 模型根据任务生成结构化工具调用请求。
+4. Agent 根据工具名称和参数执行对应操作。
+5. LangChain Tool 通过 MCP Client 调用 MCP Server。
+6. MCP Server 执行数据库查询或其他操作，并返回结果。
+7. Agent 将工具结果交还模型，继续分析或生成最终回答。
+8. 将本次运行过程和工具事件写入审计数据库。
+
+Agent 的工具执行由 MCP Server 提供，业务数据库操作与 Agent Runtime 保持相对独立。
+
+## 5. SQL 安全机制
+
+由于 Agent 可以根据自然语言生成 SQL，项目在数据库查询层增加了多层安全限制，避免模型生成的查询执行写入或其他危险操作。
+
+当前实现的安全措施包括：
+
+| 安全措施 | 实现方式 |
+|---|---|
+| 查询类型限制 | 只允许单条 `SELECT` 或 `WITH` 查询 |
+| SQL 语句检查 | 拒绝写操作及危险 SQL 语句 |
+| 数据库只读连接 | 使用 SQLite URI `mode=ro` |
+| 查询权限限制 | 设置 `PRAGMA query_only = ON` |
+| 操作级拦截 | 使用 SQLite Authorizer 拒绝写操作 |
+| 返回行数限制 | 限制单次查询的最大返回行数 |
+| 查询超时控制 | 使用 SQLite Progress Handler 控制执行时间 |
+| 执行过程记录 | 将 SQL 和执行事件写入审计记录 |
+
+这些限制在 SQL 执行层实施，而不是仅依赖模型提示词约束。
+
+## 6. Agent Trace 与审计记录
+
+项目使用 SQLite 持久化 Agent 运行过程，主要涉及以下数据：
+
+| 数据表 | 记录内容 |
+|---|---|
+| `sessions` | 用户会话信息 |
+| `messages` | 会话中的消息记录 |
+| `runs` | 每次 Agent 运行的状态和结果 |
+| `tool_events` | 工具调用参数、执行状态、结果及耗时 |
+
+通过运行记录和工具事件，可以查看一次任务从用户输入到工具执行、结果返回的过程。
+
+系统还提供 `/api/runs/{id}` 接口，用于获取指定运行记录。
+
+## 7. Web 服务与流式交互
+
+项目使用 FastAPI 构建后端服务，通过 SSE 实现服务端向浏览器推送运行事件。
+
+当前实现的 SSE 事件类型包括：
+
+- `session`：会话信息
+- `run`：运行信息
+- `tool_start`：工具开始执行
+- `tool_result`：工具执行结果
+- `delta`：模型回答片段
+- `done`：任务完成
+- `error`：执行错误
+
+Web 工作台用于展示用户问题、Agent 回答、SQL 查询结果、图表以及工具调用轨迹。
+
+## 8. 测试与评估
+
+### 8.1 自动化测试
+
+项目使用 Pytest 编写自动化测试。
+
+当前记录的测试结果：
+
+- 自动化测试：13 项通过。
+- MCP 内存模式测试通过。
+- Streamable HTTP MCP 模式测试通过。
+- 健康检查、工具发现、SSE 对话和 SQL 查询等功能完成冒烟测试。
+
+### 8.2 MCP 工具评测
+
+项目建立了包含 10 条测试用例的 MCP 工具级评测集，主要评估 SQL 工具执行情况和查询结果是否符合预期。
+
+当前评测结果：
+
+| 评估指标 | 结果 |
+|---|---:|
+| 测试用例数 | 10 |
+| SQL 执行成功率 | 100% |
+| 预期结果命中率 | 100% |
+| 平均执行延迟 | 约 21 ms |
+
+评测结果仅反映当前合成数据集上的 MCP 工具级执行表现，不代表 Agent 在任意自然语言任务上的端到端准确率。
+
+DeepSeek 在线 Function Calling 需要配置真实 API Key 后进行验证。
+
+## 9. 当前限制与后续改进
+
+### 9.1 当前限制
+
+- 当前业务数据库使用模拟数据，尚未接入真实电商业务数据库。
+- 暂未实现用户身份认证和行级数据权限控制。
+- 当前 SQL 查询仅支持只读操作。
+- DeepSeek 在线模型调用依赖有效 API Key。
+- 图表展示采用轻量化实现，复杂可视化能力仍有提升空间。
+- 当前评测集规模较小，尚不足以全面评价 Agent 的复杂任务处理能力。
+
+### 9.2 后续改进方向
+
+- 支持接入更多数据源和不同类型的 MCP Server。
+- 增加用户身份认证、工具权限管理和数据访问隔离。
+- 扩展复杂分析任务的规划与执行能力。
+- 完善异常处理、重试机制和运行监控。
+- 扩大评测数据集，增加工具选择准确率、SQL 正确率和回答事实性等指标。
+
+## 10. 项目目录
 
 ```text
-Agent Run
-  → sessions
-  → messages
-  → runs
-  → tool_events
+mcp-analyst/
+├── app/
+│   ├── agent/          # Agent Runtime 与提示词
+│   ├── api/            # FastAPI 接口
+│   ├── db/             # 审计数据库
+│   ├── schemas/        # 数据结构定义
+│   ├── static/         # Web 前端
+│   ├── config.py       # 配置管理
+│   ├── container.py    # 依赖装配
+│   ├── main.py         # 应用入口
+│   └── mcp_client.py   # MCP Client
+├── mcp_servers/
+│   ├── sales_server.py # Sales Data MCP Server
+│   └── sql_guard.py    # SQL 安全控制
+├── scripts/            # 数据库构建脚本
+├── eval/               # MCP 工具评测
+├── tests/              # 自动化测试
+├── docs/               # 项目技术文档
+├── data/               # 模拟业务数据
+├── Dockerfile
+├── docker-compose.yml
+├── requirements.txt
+└── README.md
 ```
 
-## 4. 核心技术说明
+## 11. 相关文档
 
-### MCP 和普通 Function Calling 的区别
-
-普通 Function Calling 通常是模型在应用进程内调用 Python 函数。MCP 把这些能力拆成独立 Server，通过标准协议暴露 Tools、Resources 和 Prompts，支持跨进程、跨语言和跨应用复用。
-
-本项目中，工具执行在独立 MCP Server 中，Agent 只通过 MCP Client 发现和调用工具。
-
-### MCP Tool 与 Resource
-
-- Tool：执行动作，例如运行 SQL、统计字段、生成图表
-- Resource：提供上下文，例如数据库 Schema
-- Prompt：可复用的提示模板
-
-### MCP 传输方式
-
-- stdio：本地子进程，适合作桌面客户端和单机工具
-- Streamable HTTP：适合部署 Web 服务
-- SSE：较旧的远程传输方式
-
-本项目本地默认使用内存传输降低启动成本，部署模式使用 Streamable HTTP。
-
-### Agent Loop
-
-1. 用户提出问题
-2. 系统添加历史消息
-3. DeepSeek 输出工具调用请求
-4. Agent 校验并调用对应 LangChain Tool
-5. Tool 再通过 MCP 调用独立 Server
-6. 工具结果写回消息列表
-7. 模型继续推理或生成最终回答
-8. 所有工具事件写入审计库
-
-### SQL 安全
-
-本项目采用多层防护：
-
-1. 只允许单条 SELECT/WITH
-2. 关键字黑名单拒绝写操作
-3. SQLite URI `mode=ro`
-4. `PRAGMA query_only = ON`
-5. SQLite authorizer 拒绝写动作
-6. 最大返回行数限制
-7. progress handler 查询超时
-8. 所有 SQL 写入审计记录
-
-## 5. 高频面试题
-
-### 1. 为什么用 MCP，不直接写 Tool？
-
-直接写 Tool 适合简单应用；MCP 的优势是标准化、解耦和跨应用复用。数据分析服务可以独立部署，Agent 通过协议发现工具，不必与数据库代码耦合。
-
-### 2. Tool 和 Resource 有什么区别？
-
-Tool 有副作用或执行动作，Resource 提供可读取的上下文。例如 `run_readonly_sql` 是 Tool，`schema://database` 是 Resource。
-
-### 3. Function Calling 的过程是什么？
-
-模型根据工具名称、描述和参数 Schema 生成结构化调用请求。应用执行工具后，把结果作为 ToolMessage 返回给模型继续推理。
-
-### 4. 如何防止 Agent 执行写 SQL？
-
-文本白名单、只读连接、query_only、authorizer、行数限制和超时同时使用，不能只依赖 Prompt。
-
-### 5. 为什么不能只让 LLM 回答？
-
-LLM 不知道实时数据库字段和数据。它无法稳定执行 SQL、验证结果或提供可复现证据。Agent 的价值来自真实工具执行。
-
-### 6. 如何保证结果可追溯？
-
-保存 run、question、status、answer、工具名称、参数、返回结果、耗时和时间戳，并提供 `/api/runs/{id}` 接口。
-
-### 7. SSE 和 WebSocket 有什么区别？
-
-SSE 是 HTTP 上的单向服务端推送，适合流式回答和任务进度；WebSocket 是双向协议，适合实时协作和交互要求更高的场景。
-
-### 8. 为什么使用 SQLite？
-
-作品集阶段 SQLite 零部署、事务可靠、便于复现。生产可迁移 PostgreSQL，并把审计数据与业务数据隔离。
-
-### 9. 如何评估这个 Agent？
-
-当前评测分为：
-- SQL 执行成功率
-- 预期结果命中率
-- 工具调用次数
-- 平均延迟
-- 后续可增加 SQL 正确率、回答事实性和工具选择准确率
-
-### 10. 当前项目的局限是什么？
-
-- 样例库为合成数据
-- 未做用户登录与行级权限
-- 未实现写操作审批队列
-- DeepSeek 在线调用需要真实 Key 验证
-- 图表渲染为轻量实现
-
-## 6. 简历描述
-
-> **MCP Analyst｜基于 MCP 与 Function Calling 的可审计数据分析 Agent**
->
-> - 使用 FastMCP 构建独立数据服务，暴露 Schema Resource 和只读 SQL、字段分析、图表生成等 MCP Tools，支持内存与 Streamable HTTP 两种传输方式。
-> - 基于 LangChain 与 DeepSeek 实现 Function Calling Agent Loop，完成数据表发现、SQL 查询、错误修正、结果分析和图表生成。
-> - 设计多层 SQL 安全机制，通过 SQL 白名单、只读连接、SQLite authorizer、行数限制和超时控制避免写操作与危险查询。
-> - 使用 FastAPI + SSE 构建 Web 分析工作台，实时展示工具轨迹、SQL 结果表和动态图表；使用 SQLite 持久化会话、运行记录与工具事件。
-> - 13 项自动化测试通过，10 条 MCP 工具级评测执行成功率与预期结果率均为 1.0。
-
-## 7. 面试 60 秒介绍
-
-> 这个项目是一个可审计的数据分析 Agent。用户用自然语言提问，DeepSeek 会先通过 MCP 发现数据库 Schema，再调用只读 SQL 工具查询真实数据，最后生成图表和分析结论。工具执行不是直接写在 Agent 里，而是由独立 FastMCP Server 提供，支持内存和 Streamable HTTP 两种传输。为了保证安全，我用了 SQL 白名单、只读连接、SQLite authorizer、行数限制和超时控制。每次运行的工具参数、结果和耗时都会写入 SQLite 审计库。项目通过了 13 项测试，HTTP MCP 模式也做了跨进程验证。
+- `README.md`：项目介绍、环境配置、启动方式和接口说明。
+- `docs/STAGES.md`：项目开发阶段与实现记录。
+- `docs/PROJECT_REPORT.md`：系统架构、核心实现、测试评估与后续改进方向。
